@@ -173,7 +173,8 @@ android {
             if (signingConfigs.names.contains("prerelease")) {
                 signingConfig = signingConfigs.getByName("prerelease")
             } else {
-                logger.warn("No prerelease signing config!")
+                signingConfig = signingConfigs.getByName("debug")
+                logger.warn("No prerelease signing config! Using debug keystore.")
             }
             versionNameSuffix = "-PRE"
             versionCode = (System.currentTimeMillis() / 60000).toInt()

@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.isEpisodeBased
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.launchSafe
@@ -358,13 +359,17 @@ class DownloadViewModel : ViewModel() {
             // Prevent order being almost completely random,
             // making things difficult to find.
         }.sortedWith(compareBy<VisualDownloadCached.Header> {
-            // Sort by isEpisodeBased() ascending. We put those that
-            // are episode based at the bottom for UI purposes and to
-            // make it easier to find by grouping them together.
-            it.data.type.isEpisodeBased()
+            when (it.data.type) {
+                TvType.Movie, TvType.AnimeMovie, TvType.Documentary, TvType.Video -> 0
+                TvType.TvSeries, TvType.AsianDrama, TvType.Cartoon -> 1
+                TvType.Anime, TvType.OVA -> 2
+                TvType.NSFW -> 3
+                else -> 4
+            }
+        }.thenBy {
+            it.data.type.ordinal
         }.thenBy {
             // Then we sort alphabetically by name (case-insensitive).
-            // Again, we do this to make things easier to find.
             it.data.name.lowercase()
         })
     }

@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.throwAbleToResource
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
+import com.lagradost.cloudstream3.syncproviders.SyncIdName
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
@@ -91,7 +92,8 @@ class LibraryViewModel : ViewModel() {
     fun reloadPages(forceReload: Boolean) {
         // Only skip loading if its not forced and pages is not empty
         if (!forceReload && (pages.value as? Resource.Success)?.value?.isNotEmpty() == true &&
-            currentSyncApi?.requireLibraryRefresh != true
+            currentSyncApi?.requireLibraryRefresh != true &&
+            currentSyncApi?.syncIdName != SyncIdName.LocalList
         ) return
 
         ioSafe {

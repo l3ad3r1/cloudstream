@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.syncproviders.AuthData
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.SyncIdName
 import com.lagradost.cloudstream3.ui.WatchType
+import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.ui.library.ListSorting
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -31,10 +32,32 @@ class LocalList : SyncAPI() {
             getAllWatchStateIds()?.map { id ->
                 Pair(id, getResultWatchState(id))
             }
-        }?.distinctBy { it.first } ?: return null
+        }?.distinctBy { it.first } ?: emptyList()
+
+        val recentItems = HomeViewModel.getResumeWatching()?.map { item ->
+            SyncAPI.LibraryItem(
+                name = item.name,
+                url = item.url,
+                syncId = (item.parentId ?: item.id)?.toString() ?: item.url,
+                episodesCompleted = item.episode,
+                episodesTotal = null,
+                personalRating = null,
+                lastUpdatedUnixTime = null,
+                apiName = item.apiName,
+                type = item.type,
+                posterUrl = item.posterUrl,
+                posterHeaders = item.posterHeaders,
+                quality = item.quality,
+                releaseDate = null,
+                id = item.parentId ?: item.id,
+                score = item.score,
+            )
+        }.orEmpty()
 
         val list = ioWork {
             val isTrueTv = isLayout(TV)
+
+            val recentMap = mapOf(R.string.continue_watching to recentItems)
 
             val baseMap = WatchType.entries.filter { it != WatchType.NONE }.associate {
                 // None is not something to display
@@ -61,14 +84,14 @@ class LocalList : SyncAPI() {
 
             // Don't show subscriptions on TV
             val result = if (isTrueTv) {
-                baseMap + watchStatusMap + favoritesMap
+                recentMap + baseMap + watchStatusMap + favoritesMap
             } else {
                 val subscriptionsMap =
                     mapOf(R.string.subscription_list_name to getAllSubscriptions().mapNotNull {
                         it.toLibraryItem()
                     })
 
-                baseMap + watchStatusMap + subscriptionsMap + favoritesMap
+                recentMap + baseMap + watchStatusMap + subscriptionsMap + favoritesMap
             }
 
             result

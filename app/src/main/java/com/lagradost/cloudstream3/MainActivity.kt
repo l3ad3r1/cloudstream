@@ -793,6 +793,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
+        val startDestinationId = navController.graph.findStartDestination().id
+        if (destinationId == startDestinationId && navController.popBackStack(startDestinationId, inclusive = false)) {
+            return true
+        }
+
         val builder = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
             .setEnterAnim(R.anim.enter_anim)
             .setExitAnim(R.anim.exit_anim)
@@ -800,7 +805,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             .setPopExitAnim(R.anim.pop_exit)
         if (item.order and Menu.CATEGORY_SECONDARY == 0) {
             builder.setPopUpTo(
-                navController.graph.findStartDestination().id,
+                startDestinationId,
                 inclusive = false,
                 saveState = true
             )

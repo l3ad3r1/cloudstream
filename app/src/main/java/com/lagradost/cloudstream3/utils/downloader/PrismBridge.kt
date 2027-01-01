@@ -361,13 +361,27 @@ object PrismBridge {
                 }
 
                 val finalSize = fileToCopy.length()
-                val streamData = VideoDownloadManager.setupStream(
-                    baseFile = baseFile,
-                    name = name,
-                    folder = folder,
-                    extension = extension,
-                    tryResume = false
-                )
+                var actualDisplayName = displayName
+                val streamData = try {
+                    VideoDownloadManager.setupStream(
+                        baseFile = baseFile,
+                        name = name,
+                        folder = folder,
+                        extension = extension,
+                        tryResume = false
+                    )
+                } catch (e: IOException) {
+                    Log.w(TAG, "setupStream failed for '$displayName' in '$folder', retrying with unique name", e)
+                    val uniqueName = "${name}_${System.currentTimeMillis() % 10000}"
+                    actualDisplayName = VideoDownloadManager.getDisplayName(uniqueName, extension)
+                    VideoDownloadManager.setupStream(
+                        baseFile = baseFile,
+                        name = uniqueName,
+                        folder = folder,
+                        extension = extension,
+                        tryResume = false
+                    )
+                }
                 streamData.open().use { out ->
                     fileToCopy.inputStream().use { input ->
                         input.copyTo(out, bufferSize = 64 * 1024)
@@ -381,7 +395,7 @@ object PrismBridge {
                     DownloadedFileInfo(
                         totalBytes = finalSize,
                         relativePath = folder,
-                        displayName = displayName,
+                        displayName = actualDisplayName,
                         basePath = basePath,
                         linkHash = linkHash
                     )

@@ -785,7 +785,7 @@ class CS3IPlayer : IPlayer {
     }
 
     companion object {
-        private const val CRONET_TIMEOUT_MS = 15_000
+        private const val CRONET_TIMEOUT_MS = 30_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
 
         /**

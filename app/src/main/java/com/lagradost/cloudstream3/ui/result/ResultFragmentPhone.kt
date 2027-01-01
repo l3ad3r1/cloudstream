@@ -275,7 +275,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
 
         // result_trailer_loading?.isVisible = isSuccess
-        val turnVis = !isSuccess && !isFullScreenPlayer
+        val showSmallscreenTrailer = isSuccess && !isFullScreenPlayer
         resultBinding?.apply {
             // If we load a trailer, then cancel the big logo and only show the small title
             if (isSuccess) {
@@ -288,9 +288,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     titleView = resultTitle
                 )
             }
-            resultSmallscreenHolder.isVisible = turnVis
+            resultSmallscreenHolder.isVisible = showSmallscreenTrailer
             resultPosterBackgroundHolder.apply {
-                val fadeIn: Animation = AlphaAnimation(alpha, if (turnVis) 1.0f else 0.0f).apply {
+                val fadeIn: Animation = AlphaAnimation(alpha, if (isSuccess) 0.0f else 1.0f).apply {
                     interpolator = DecelerateInterpolator()
                     duration = 200
                     fillAfter = true
@@ -300,12 +300,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
 
             // We don't want the trailer to be focusable if it's not visible
-            resultSmallscreenHolder.descendantFocusability = if (isSuccess) {
+            resultSmallscreenHolder.descendantFocusability = if (showSmallscreenTrailer) {
                 ViewGroup.FOCUS_AFTER_DESCENDANTS
             } else {
                 ViewGroup.FOCUS_BLOCK_DESCENDANTS
             }
-            binding?.resultFullscreenHolder?.isVisible = !isSuccess && isFullScreenPlayer
+            binding?.resultFullscreenHolder?.isVisible = isSuccess && isFullScreenPlayer
         }
         //player_view?.apply {
         //alpha = 0.0f

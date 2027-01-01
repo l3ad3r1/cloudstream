@@ -68,6 +68,8 @@ class RepoLinkGenerator(
         // Use atomics as otherwise we get race conditions when incrementing, while rare it did actually happen!
         val lastCountedSuffix = ConcurrentHashMap<String, AtomicInteger>()
 
+        var shouldReturnFromCache = false
+        var needCachedSubEnrich = false
         synchronized(currentCache) {
             val outdatedCache =
                 unixTime - currentCache.lastCachedTimestamp > 60 * 20 // 20 minutes
@@ -100,8 +102,16 @@ class RepoLinkGenerator(
             // this stops all execution if links are cached
             // no extra get requests
             if (currentCache.saturated) {
-                return true
+                shouldReturnFromCache = true
+                needCachedSubEnrich = currentCache.subtitleCache.isEmpty()
             }
+        }
+
+        if (shouldReturnFromCache) {
+            if (needCachedSubEnrich) {
+                enrichHlsSubtitles(currentCache, currentSubsUrls, lastCountedSuffix, subtitleCallback)
+            }
+            return true
         }
 
         val result = APIRepository(
@@ -151,6 +161,22 @@ class RepoLinkGenerator(
             }
         )
 
+        enrichHlsSubtitles(currentCache, currentSubsUrls, lastCountedSuffix, subtitleCallback)
+
+        synchronized(currentCache) {
+            currentCache.saturated = currentCache.linkCache.isNotEmpty()
+            currentCache.lastCachedTimestamp = unixTime
+        }
+
+        return result
+    }
+
+    private suspend fun enrichHlsSubtitles(
+        currentCache: Cache,
+        currentSubsUrls: MutableSet<String>,
+        lastCountedSuffix: ConcurrentHashMap<String, AtomicInteger>,
+        subtitleCallback: (SubtitleData) -> Unit,
+    ) {
         val m3u8Links = synchronized(currentCache) {
             currentCache.linkCache.filter { it.type == ExtractorLinkType.M3U8 }
         }
@@ -187,12 +213,5 @@ class RepoLinkGenerator(
             } catch (_: Throwable) {
             }
         }
-
-        synchronized(currentCache) {
-            currentCache.saturated = currentCache.linkCache.isNotEmpty()
-            currentCache.lastCachedTimestamp = unixTime
-        }
-
-        return result
     }
 }

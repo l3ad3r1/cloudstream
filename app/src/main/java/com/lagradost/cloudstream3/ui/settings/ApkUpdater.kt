@@ -40,31 +40,63 @@ object ApkUpdater : AppUpdater {
         downloadProgress: (Long, Long?) -> Unit
     ) {
         val activity = CommonActivity.activity ?: throw ErrorLoadingException("No activity found")
-        clearOldFiles(activity)
+        val cachedApk = findVerifiedCachedApk(activity, digest)
+        val apkFile = if (cachedApk != null) {
+            val size = cachedApk.length()
+            downloadProgress(size, size)
+            cachedApk
+        } else {
+            clearOldFiles(activity)
+            downloadToCache(activity, url, digest, downloadProgress)
+        }
+
+        when (settings.updates.apkInstaller.get()) {
+            0 -> packageInstallerFromFile(activity, apkFile)
+            else -> openApk(activity, apkFile)
+        }
+    }
+
+    private suspend fun findVerifiedCachedApk(activity: Activity, digest: DigestPair?): File? {
+        if (digest == null) return null
+        val candidates = activity.cacheDir.listFiles()?.filter {
+            it.isFile && it.name.startsWith(APP_UPDATE_NAME) && it.extension == APP_UPDATE_SUFFIX
+        } ?: return null
+
+        for (file in candidates) {
+            if (isFileDigest(file, digest)) {
+                return file
+            }
+        }
+        return null
+    }
+
+    @Throws
+    private suspend fun downloadToCache(
+        activity: Activity,
+        url: String,
+        digest: DigestPair?,
+        downloadProgress: (Long, Long?) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val pendingFile = File(activity.cacheDir, "${APP_UPDATE_NAME}_pending.$APP_UPDATE_SUFFIX")
+        val finalFile = File(activity.cacheDir, "$APP_UPDATE_NAME.$APP_UPDATE_SUFFIX")
+        pendingFile.delete()
 
         val request = app.get(url)
-        val length = request.size
-        val body = request.body
-        body.use { body ->
-            val length = length ?: body.contentLength()
-            val readStream = body.byteStream()
-
-            when (settings.updates.apkInstaller.get()) {
-                0 -> {
-                    packageInstallerDownloader(
-                        activity,
-                        readStream,
-                        length,
-                        digest,
-                        downloadProgress
-                    )
-                }
-
-                else -> {
-                    legacyDownloader(activity, readStream, length, digest, downloadProgress)
+        val length = request.size ?: request.body.contentLength().takeIf { it > 0L }
+        request.body.use { body ->
+            body.byteStream().use { readStream ->
+                pendingFile.outputStream().use { writeStream ->
+                    transfer(writeStream, readStream, length, downloadProgress, digest)
                 }
             }
         }
+
+        if (finalFile.exists()) finalFile.delete()
+        if (!pendingFile.renameTo(finalFile)) {
+            pendingFile.copyTo(finalFile, overwrite = true)
+            pendingFile.delete()
+        }
+        finalFile
     }
 
     fun clearOldFiles(activity: Activity) {
@@ -72,7 +104,26 @@ object ApkUpdater : AppUpdater {
         activity.cacheDir.listFiles()?.filter {
             it.name.startsWith(APP_UPDATE_NAME) && it.extension == APP_UPDATE_SUFFIX
         }?.forEach {
-            deleteFileOnExit(it)
+            it.delete()
+        }
+    }
+
+    /** https://medium.com/@solrudev/painless-building-of-an-android-package-installer-app-d5a09b5df432 */
+    @SuppressLint("RequestInstallPackagesPolicy")
+    @Throws
+    suspend fun packageInstallerFromFile(
+        activity: Activity,
+        apkFile: File,
+    ) = withContext(Dispatchers.IO) {
+        val length = apkFile.length()
+        apkFile.inputStream().use { readStream ->
+            packageInstallerDownloader(
+                activity = activity,
+                readStream = readStream,
+                length = length,
+                digest = null,
+                downloadProgress = { _, _ -> }
+            )
         }
     }
 

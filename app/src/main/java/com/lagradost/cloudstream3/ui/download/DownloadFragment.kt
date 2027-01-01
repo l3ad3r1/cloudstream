@@ -18,7 +18,6 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
 import androidx.fragment.app.activityViewModels
-import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
@@ -63,7 +62,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
     private val downloadViewModel: DownloadViewModel by activityViewModels()
     private val downloadQueueViewModel: DownloadQueueViewModel by activityViewModels()
-    private var selectedTypeFilter: TvType? = null
+    private var openFolderType: TvType? = null
     private var lastHeaderCards: List<VisualDownloadCached.Header> = emptyList()
 
     private fun View.setLayoutWidth(weight: Long) {
@@ -77,6 +76,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
     override fun onDestroyView() {
         activity?.detachBackPressedCallback("Downloads")
+        activity?.detachBackPressedCallback("DownloadsFolder")
         super.onDestroyView()
     }
 
@@ -97,8 +97,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             when (cards) {
                 is Resource.Success -> {
                     lastHeaderCards = cards.value
-                    updateTypeChips(binding, cards.value)
-                    submitFilteredHeaders(binding)
+                    renderFolderOrItems(binding)
                     binding.downloadLoading.isVisible = false
                     binding.downloadList.isVisible = true
                 }
@@ -222,8 +221,17 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                 if (isChecked) {
                     downloadViewModel.addSelected(itemId)
                 } else downloadViewModel.removeSelected(itemId)
+            },
+            { folderType ->
+                openFolderType = folderType
+                renderFolderOrItems(binding)
             }
         )
+
+        binding.downloadFolderBack.setOnClickListener {
+            openFolderType = null
+            renderFolderOrItems(binding)
+        }
 
         binding.downloadList.apply {
             setHasFixedSize(true)
@@ -382,58 +390,43 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         }
     }
 
-    private fun updateTypeChips(
-        binding: FragmentDownloadsBinding,
-        cards: List<VisualDownloadCached.Header>
-    ) {
-        val types = cards.map { it.data.type }.distinct()
-        if (types.size <= 1) {
-            selectedTypeFilter = null
-            binding.downloadTypeFilterScroll.isVisible = false
-            return
-        }
-        if (selectedTypeFilter != null && selectedTypeFilter !in types) {
-            selectedTypeFilter = null
-        }
-
-        val chipGroup = binding.downloadTypeChips
-        chipGroup.setOnCheckedStateChangeListener(null)
-        chipGroup.removeAllViews()
-
-        val allId = View.generateViewId()
-        chipGroup.addView(Chip(binding.root.context).apply {
-            id = allId
-            text = getString(R.string.all)
-            isCheckable = true
-            isChecked = selectedTypeFilter == null
-        })
-
-        val typeToId = mutableMapOf<Int, TvType>()
-        types.forEach { tvType ->
-            val chipId = View.generateViewId()
-            typeToId[chipId] = tvType
-            chipGroup.addView(Chip(binding.root.context).apply {
-                id = chipId
-                text = tvType.name
-                isCheckable = true
-                isChecked = selectedTypeFilter == tvType
-            })
+    private fun renderFolderOrItems(binding: FragmentDownloadsBinding) {
+        val adapter = binding.downloadList.adapter as? DownloadAdapter ?: return
+        val folderType = openFolderType
+        if (folderType != null) {
+            val itemsInFolder = lastHeaderCards.filter { it.data.type == folderType }
+            if (itemsInFolder.isEmpty()) {
+                openFolderType = null
+            } else {
+                binding.downloadFolderHeader.isVisible = true
+                binding.downloadFolderTitle.text = folderType.name
+                activity?.attachBackPressedCallback("DownloadsFolder") {
+                    openFolderType = null
+                    renderFolderOrItems(binding)
+                }
+                adapter.submitList(itemsInFolder)
+                binding.textNoDownloads.isVisible = false
+                return
+            }
         }
 
-        chipGroup.setOnCheckedStateChangeListener { _, checkedIds ->
-            val checkedId = checkedIds.firstOrNull()
-            selectedTypeFilter = if (checkedId == null || checkedId == allId) null else typeToId[checkedId]
-            submitFilteredHeaders(binding)
-        }
-        binding.downloadTypeFilterScroll.isVisible = true
-    }
+        binding.downloadFolderHeader.isVisible = false
+        activity?.detachBackPressedCallback("DownloadsFolder")
 
-    private fun submitFilteredHeaders(binding: FragmentDownloadsBinding) {
-        val filtered = selectedTypeFilter?.let { filterType ->
-            lastHeaderCards.filter { it.data.type == filterType }
-        } ?: lastHeaderCards
-        (binding.downloadList.adapter as? DownloadAdapter)?.submitList(filtered)
-        binding.textNoDownloads.isVisible = filtered.isEmpty()
+        val folders = lastHeaderCards
+            .groupBy { it.data.type }
+            .map { (type, items) ->
+                VisualDownloadCached.Folder(
+                    type = type,
+                    folderName = type.name,
+                    itemCount = items.size,
+                    poster = items.firstOrNull { !it.data.poster.isNullOrBlank() }?.data?.poster,
+                    currentBytes = items.sumOf { it.currentBytes },
+                    totalBytes = items.sumOf { it.totalBytes },
+                )
+            }
+        adapter.submitList(folders)
+        binding.textNoDownloads.isVisible = folders.isEmpty()
     }
 
     // Open local video from files using content provider x safeFile

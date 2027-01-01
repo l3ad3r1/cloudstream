@@ -10,6 +10,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.DownloadChildEpisodeBinding
 import com.lagradost.cloudstream3.databinding.DownloadHeaderEpisodeBinding
 import com.lagradost.cloudstream3.mvvm.logError
@@ -54,6 +55,25 @@ sealed class VisualDownloadCached {
         val currentOngoingDownloads: Int,
         val totalDownloads: Int,
     ) : VisualDownloadCached()
+
+    data class Folder(
+        val type: TvType,
+        val folderName: String,
+        val itemCount: Int,
+        val poster: String?,
+        override val currentBytes: Long,
+        override val totalBytes: Long,
+        override val data: DownloadObjects.DownloadHeaderCached = DownloadObjects.DownloadHeaderCached(
+            apiName = "",
+            url = "",
+            type = type,
+            name = folderName,
+            poster = poster,
+            id = -(type.ordinal + 1),
+            cacheTime = 0L,
+        ),
+        override var isSelected: Boolean = false,
+    ) : VisualDownloadCached()
 }
 
 data class DownloadClickEvent(
@@ -70,6 +90,7 @@ class DownloadAdapter(
     private val onHeaderClickEvent: (DownloadHeaderClickEvent) -> Unit,
     private val onItemClickEvent: (DownloadClickEvent) -> Unit,
     private val onItemSelectionChanged: (Int, Boolean) -> Unit,
+    private val onFolderClickEvent: ((TvType) -> Unit)? = null,
 ) : NoStateAdapter<VisualDownloadCached>(DiffCallback()) {
 
     private var isMultiDeleteState: Boolean = false
@@ -77,6 +98,7 @@ class DownloadAdapter(
     companion object {
         private const val VIEW_TYPE_HEADER = 0
         private const val VIEW_TYPE_CHILD = 1
+        private const val VIEW_TYPE_FOLDER = 2
     }
 
 
@@ -367,10 +389,32 @@ class DownloadAdapter(
         }
     }
 
+    private fun bindFolder(binding: ViewBinding, card: VisualDownloadCached.Folder?) {
+        if (binding !is DownloadHeaderEpisodeBinding || card == null) return
+        val formattedSize = formatShortFileSize(binding.root.context, card.totalBytes)
+        val countText = if (card.itemCount == 1) "1 item" else "${card.itemCount} items"
+        binding.apply {
+            downloadHeaderTitle.text = card.folderName
+            downloadHeaderInfo.text = "$countText • $formattedSize"
+            downloadHeaderPoster.loadImage(card.poster)
+            downloadHeaderGotoChild.isVisible = true
+            watchProgressContainer.isVisible = false
+            downloadHeaderEpisodeProgress.isVisible = false
+            deleteCheckbox.isVisible = false
+            episodeHolder.setOnLongClickListener(null)
+            episodeHolder.setOnClickListener {
+                onFolderClickEvent?.invoke(card.type)
+            }
+            downloadHeaderPoster.setOnClickListener {
+                onFolderClickEvent?.invoke(card.type)
+            }
+        }
+    }
+
     override fun onCreateCustomContent(parent: ViewGroup, viewType: Int): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)
         val binding = when (viewType) {
-            VIEW_TYPE_HEADER -> DownloadHeaderEpisodeBinding.inflate(inflater, parent, false)
+            VIEW_TYPE_HEADER, VIEW_TYPE_FOLDER -> DownloadHeaderEpisodeBinding.inflate(inflater, parent, false)
             VIEW_TYPE_CHILD -> DownloadChildEpisodeBinding.inflate(inflater, parent, false)
             else -> throw IllegalArgumentException("Invalid view type")
         }
@@ -383,10 +427,11 @@ class DownloadAdapter(
         position: Int
     ) {
         when (val binding = holder.view) {
-            is DownloadHeaderEpisodeBinding -> bindHeader(
-                binding,
-                item as? VisualDownloadCached.Header
-            )
+            is DownloadHeaderEpisodeBinding -> when (item) {
+                is VisualDownloadCached.Folder -> bindFolder(binding, item)
+                is VisualDownloadCached.Header -> bindHeader(binding, item)
+                else -> {}
+            }
 
             is DownloadChildEpisodeBinding -> bindChild(
                 binding,
@@ -399,6 +444,7 @@ class DownloadAdapter(
         return when (item) {
             is VisualDownloadCached.Child -> VIEW_TYPE_CHILD
             is VisualDownloadCached.Header -> VIEW_TYPE_HEADER
+            is VisualDownloadCached.Folder -> VIEW_TYPE_FOLDER
         }
     }
 

@@ -972,11 +972,30 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         d.posterBackgroundImage,
                         headers = d.posterHeaders
                     ) {
-                        error {
-                            getImageFromDrawable(
-                                context ?: return@error null,
-                                R.drawable.default_cover
-                            )
+                        val fallbackPoster = d.posterImage
+                        if (fallbackPoster != null && fallbackPoster != d.posterBackgroundImage) {
+                            listener(onError = { _, _ ->
+                                resultPosterBackground.post {
+                                    resultPosterBackground.loadImage(
+                                        fallbackPoster,
+                                        headers = d.posterHeaders
+                                    ) {
+                                        error {
+                                            getImageFromDrawable(
+                                                context ?: return@error null,
+                                                R.drawable.default_cover
+                                            )
+                                        }
+                                    }
+                                }
+                            })
+                        } else {
+                            error {
+                                getImageFromDrawable(
+                                    context ?: return@error null,
+                                    R.drawable.default_cover
+                                )
+                            }
                         }
                     }
 

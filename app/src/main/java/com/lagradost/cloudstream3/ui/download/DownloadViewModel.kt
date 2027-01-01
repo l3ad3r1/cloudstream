@@ -466,6 +466,7 @@ class DownloadViewModel : ViewModel() {
 
         selectedItemsList.forEach { item ->
             when (item) {
+                is VisualDownloadCached.Folder -> Unit
                 is VisualDownloadCached.Header -> {
                     if (item.data.type.isEpisodeBased()) {
                         val episodes = context.getKeys(DOWNLOAD_EPISODE_CACHE)

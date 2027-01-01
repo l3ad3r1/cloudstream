@@ -1073,7 +1073,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             val listId = savedFocusListId
             savedFocusRow = RecyclerView.NO_POSITION
             if (row != RecyclerView.NO_POSITION) {
-                binding?.homeMasterRecycler?.postDelayed({ restoreSavedFocus(row, item, listId) }, 150L)
+                binding.homeMasterRecycler?.postDelayed({ restoreSavedFocus(row, item, listId) }, 150L)
             }
         }
         //loadHomePage(false)

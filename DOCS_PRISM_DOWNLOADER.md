@@ -14,6 +14,9 @@
 ## Additional Ported Upstream Fixes & Features
 - **In-App Updater:** Pointed `InAppUpdater.kt` to `l3ad3r1/cloudstream`.
 - **#3147:** Cancel and clear inactive downloads when clearing the download queue (`DownloadQueueManager.removeAllFromQueue`).
+- **#3207:** Show title and read-only progress bar when tapping the screen while player controls are locked.
+- **#3297:** Higher playback speeds (up to 4.0x) and configurable long-press hold speed.
+- **#3092:** Preserve source and subtitle selection between episodes.
 - **#3233:** Fix ExoPlayer buffering and `SimpleCache` 0-byte LRU eviction contention.
 - **#3380:** Select a stream's own subtitle track without reloading the player.
 - **#3385:** Mark the right episodes with "Mark as watched up to this episode".

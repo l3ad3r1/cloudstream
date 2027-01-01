@@ -290,12 +290,25 @@ class GithubViewModel(
             contentType = remoteContentType
         )
 
-        // If on stable, only check that the display name matches
-        if (!prerelease && release.displayName == versionName) {
-            updateState {
-                copy(dialog = baseDialog.copy(state = GithubUpdateDialogState.NoUpdateFound))
+        // If on stable, compare parsed semver (handles asset names like "cloudstream-4.9.4")
+        if (!prerelease) {
+            val versionRegex = Regex("""(\d+)\.(\d+)\.(\d+)""")
+            fun parseSemver(raw: String): Long? = versionRegex.find(raw)?.groupValues?.let {
+                it[1].toLong() * 100_000_000L + it[2].toLong() * 10_000L + it[3].toLong()
             }
-            return@dispatchUpdate
+            val remoteVer = parseSemver(release.displayName) ?: parseSemver(release.tagName)
+            val localVer = parseSemver(versionName)
+            val isUpToDate = if (remoteVer != null && localVer != null) {
+                remoteVer <= localVer
+            } else {
+                release.displayName == versionName
+            }
+            if (isUpToDate) {
+                updateState {
+                    copy(dialog = baseDialog.copy(state = GithubUpdateDialogState.NoUpdateFound))
+                }
+                return@dispatchUpdate
+            }
         }
 
         // If this was automated, and we have pressed "skip this update" then check the node-id

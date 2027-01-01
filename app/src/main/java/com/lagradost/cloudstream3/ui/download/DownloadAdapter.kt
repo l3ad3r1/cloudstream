@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.ui.download
 import android.annotation.SuppressLint
 import android.text.format.Formatter.formatShortFileSize
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import androidx.core.content.ContextCompat
@@ -107,6 +108,9 @@ class DownloadAdapter(
 
         val data = card.data
         binding.apply {
+            (downloadHeaderPoster.parent as? View)?.isVisible = true
+            downloadButton.isVisible = true
+            (downloadHeaderTitle.parent as? View)?.setPadding(0, 0, 0, 0)
             episodeHolder.apply {
                 if (isMultiDeleteState) {
                     setOnClickListener {
@@ -393,19 +397,19 @@ class DownloadAdapter(
         if (binding !is DownloadHeaderEpisodeBinding || card == null) return
         val formattedSize = formatShortFileSize(binding.root.context, card.totalBytes)
         val countText = if (card.itemCount == 1) "1 item" else "${card.itemCount} items"
+        val padPx = (14 * binding.root.resources.displayMetrics.density).toInt()
         binding.apply {
+            (downloadHeaderPoster.parent as? View)?.isVisible = false
+            downloadButton.isVisible = false
+            (downloadHeaderTitle.parent as? View)?.setPadding(0, padPx, 0, padPx)
             downloadHeaderTitle.text = card.folderName
             downloadHeaderInfo.text = "$countText • $formattedSize"
-            downloadHeaderPoster.loadImage(card.poster)
             downloadHeaderGotoChild.isVisible = true
             watchProgressContainer.isVisible = false
             downloadHeaderEpisodeProgress.isVisible = false
             deleteCheckbox.isVisible = false
             episodeHolder.setOnLongClickListener(null)
             episodeHolder.setOnClickListener {
-                onFolderClickEvent?.invoke(card.type)
-            }
-            downloadHeaderPoster.setOnClickListener {
                 onFolderClickEvent?.invoke(card.type)
             }
         }

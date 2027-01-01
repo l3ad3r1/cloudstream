@@ -14,10 +14,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.edit
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
 import androidx.fragment.app.activityViewModels
+import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
@@ -245,13 +248,14 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         }
 
         binding.apply {
-            openLocalVideoButton.apply {
-                isGone = isLayout(TV)
-                setOnClickListener { openLocalVideo() }
-            }
+            openLocalVideoButton.isGone = true
             downloadStreamButton.apply {
                 isGone = isLayout(TV)
                 setOnClickListener { showStreamInputDialog(it.context) }
+            }
+
+            downloadSortButton.setOnClickListener {
+                showFilterDialog(it.context)
             }
 
             downloadQueueButton.setOnClickListener {
@@ -392,9 +396,16 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
     private fun renderFolderOrItems(binding: FragmentDownloadsBinding) {
         val adapter = binding.downloadList.adapter as? DownloadAdapter ?: return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(binding.root.context)
+        val hiddenFolders = prefs.getStringSet("hidden_download_folders", emptySet()).orEmpty()
+        val hiddenSources = prefs.getStringSet("hidden_download_sources", emptySet()).orEmpty()
+        val visibleCards = lastHeaderCards.filter {
+            it.data.type.name !in hiddenFolders && it.data.apiName !in hiddenSources
+        }
+
         val folderType = openFolderType
         if (folderType != null) {
-            val itemsInFolder = lastHeaderCards.filter { it.data.type == folderType }
+            val itemsInFolder = visibleCards.filter { it.data.type == folderType }
             if (itemsInFolder.isEmpty()) {
                 openFolderType = null
             } else {
@@ -413,20 +424,70 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         binding.downloadFolderHeader.isVisible = false
         activity?.detachBackPressedCallback("DownloadsFolder")
 
-        val folders = lastHeaderCards
+        val folders = visibleCards
             .groupBy { it.data.type }
             .map { (type, items) ->
                 VisualDownloadCached.Folder(
                     type = type,
                     folderName = type.name,
                     itemCount = items.size,
-                    poster = items.firstOrNull { !it.data.poster.isNullOrBlank() }?.data?.poster,
+                    poster = null,
                     currentBytes = items.sumOf { it.currentBytes },
                     totalBytes = items.sumOf { it.totalBytes },
                 )
             }
         adapter.submitList(folders)
         binding.textNoDownloads.isVisible = folders.isEmpty()
+    }
+
+    private fun showFilterDialog(context: Context) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val hiddenFolders = prefs.getStringSet("hidden_download_folders", emptySet()).orEmpty().toMutableSet()
+        val hiddenSources = prefs.getStringSet("hidden_download_sources", emptySet()).orEmpty().toMutableSet()
+
+        val folderNames = lastHeaderCards.map { it.data.type.name }.distinct().sorted()
+        val sourceNames = lastHeaderCards.mapNotNull { it.data.apiName.takeIf { s -> s.isNotBlank() } }.distinct().sorted()
+
+        if (folderNames.isEmpty() && sourceNames.isEmpty()) {
+            showToast(R.string.downloads_empty, Toast.LENGTH_SHORT)
+            return
+        }
+
+        val entries = mutableListOf<Pair<Boolean, String>>()
+        folderNames.forEach { entries.add(true to it) }
+        sourceNames.forEach { entries.add(false to it) }
+
+        val labels = entries.map { (isFolder, name) ->
+            if (isFolder) "Folder: $name" else "Source: $name"
+        }.toTypedArray()
+
+        val checked = entries.map { (isFolder, name) ->
+            if (isFolder) name !in hiddenFolders else name !in hiddenSources
+        }.toBooleanArray()
+
+        AlertDialog.Builder(context)
+            .setTitle(R.string.sort)
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                val (isFolder, name) = entries[which]
+                val targetSet = if (isFolder) hiddenFolders else hiddenSources
+                if (isChecked) targetSet.remove(name) else targetSet.add(name)
+            }
+            .setNeutralButton(R.string.all) { _, _ ->
+                prefs.edit {
+                    remove("hidden_download_folders")
+                    remove("hidden_download_sources")
+                }
+                binding?.let { renderFolderOrItems(it) }
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                prefs.edit {
+                    putStringSet("hidden_download_folders", hiddenFolders)
+                    putStringSet("hidden_download_sources", hiddenSources)
+                }
+                binding?.let { renderFolderOrItems(it) }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     // Open local video from files using content provider x safeFile

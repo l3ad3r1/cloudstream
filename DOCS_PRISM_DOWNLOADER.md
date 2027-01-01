@@ -1,0 +1,26 @@
+# Prism Download Engine & Multi-Download Fixes
+
+## New Features (`prism-engine` Integration)
+- **Native Rust Engine (`rust/prism-jni` -> `libprism_jni.so`):**
+  - Wraps [`prism-engine`](https://github.com/FortoGraphy/prism-download-manager/tree/main/crates/prism-engine) via JNI for `arm64-v8a` and `x86_64`.
+  - **Up to 32-connection accelerated downloads** (`max_connections_cap = 32`, `default_connections = 16`) with dynamic work-stealing and automatic per-host limit adaptation.
+  - **Disk-backed crash-safe resume:** Periodically checkpoints `ResumeState` every 2 seconds via `handle.checkpoint()` (atomic `.tmp` + rename to `filesDir/prism_downloads/<id>/resume_state.json`), plus saves on pause/error, so paused or interrupted downloads resume from saved segments instead of restarting from byte 0.
+  - **Stream support:** Supports `VIDEO`, `M3U8` (HLS), and `DASH` links through `PrismBridge.downloadWithPrism(...)` in `VideoDownloadManager.downloadSingleEpisode`, with automatic fallback to Cloudstream's built-in downloader if `libprism_jni.so` is unavailable.
+  - **Scoped Storage / SAF bridge:** Downloads into `filesDir/prism_downloads/<id>/` and streams completed files into Cloudstream's `SafeFile` (`setupStream`).
+  - **Android TLS verification:** Uses `org.rustls:rustls-platform-verifier:0.2.0` initialized via `rustls_platform_verifier::android::init_with_env`.
+- **Instrumentation Test (`PrismMultiDownloadTest.kt`):**
+  - Verifies `libprism_jni.so` loading and 4 concurrent multi-connection range downloads against a local HTTP server.
+
+## Legacy Multi-Download Bug Fixes
+1. **Non-thread-safe `downloadStatus` map (`DownloadManager.kt`):**
+   - Replaced `HashMap<Int, DownloadType>` with `ConcurrentHashMap<Int, DownloadType>` to prevent `ConcurrentModificationException` and map corruption when multiple concurrent downloads and UI observers read/write status simultaneously.
+2. **Concurrent extractor link/subtitle collection (`DownloadManager.kt`):**
+   - Replaced unsynchronized `mutableSetOf()` for `currentLinks` and `currentSubs` in `EpisodeDownloadInstance.downloadEpisodeWithoutLinks()` with `Collections.synchronizedSet(mutableSetOf())` and synchronized snapshots before sorting.
+3. **CAS retry side effects & shutdown race (`DownloadQueueService.kt`):**
+   - Moved `DownloadQueueManager.popQueue(context)` and `downloadInstance.startDownload()` outside `_downloadInstances.update { ... }` so `MutableStateFlow.update` CAS retries cannot pop extra items or start duplicate downloads.
+   - Cleared `isRunning = false` and `DownloadQueueManager.onQueueServiceStarted()` in `queueJob.invokeOnCompletion` before `stopSelf()` to close the shutdown race where newly queued downloads were dropped.
+4. **Duplicate collectors & service-start flooding (`DownloadQueueManager.kt`):**
+   - Guarded `_queue.collect` persistence in `init()` with `AtomicBoolean` (`isPersistenceInitialized`) so `MainActivity` recreations do not leak duplicate collectors.
+   - Coalesced `startQueueService()` with `AtomicBoolean` (`isStartingService`) and caught `startForegroundService` exceptions when batch-scheduling downloads.
+5. **Observer mutation during event dispatch (`Event.kt`):**
+   - Snapshotted `observers.toList()` inside `synchronized(observers)` in `Event.invoke` and `EmptyEvent.invoke` so unsubscribing during dispatch (e.g. `DownloadMetaData.close()`) never throws `ConcurrentModificationException`.

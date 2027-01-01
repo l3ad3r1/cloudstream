@@ -2445,12 +2445,66 @@ class ResultViewModel2 : ViewModel() {
     }
 
     private fun loadTrailers(loadResponse: LoadResponse) = ioSafe {
+        if (loadResponse.trailers.isEmpty() && LoadResponse.isTrailersEnabled) {
+            fetchTmdbTrailers(loadResponse)
+        }
         _trailers.postValue(
             getTrailers(
                 loadResponse,
                 3
             )
         ) // we dont want to fetch too many trailers
+    }
+
+    private suspend fun fetchTmdbTrailers(loadResponse: LoadResponse) {
+        try {
+            val apiKey = "e6333b32409e02a4a6eba6fb7ff866bb"
+            val query = java.net.URLEncoder.encode(loadResponse.name, "UTF-8")
+            val searchJson = com.lagradost.cloudstream3.app.get(
+                "https://api.themoviedb.org/3/search/multi?api_key=$apiKey&query=$query"
+            ).text
+            val results = org.json.JSONObject(searchJson).optJSONArray("results") ?: return
+            val expectedType = if (loadResponse.type.isEpisodeBased()) "tv" else "movie"
+            var tmdbId: Int? = null
+            var mediaType = expectedType
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                val mt = item.optString("media_type")
+                if (mt == expectedType) {
+                    tmdbId = item.optInt("id")
+                    mediaType = mt
+                    break
+                } else if (tmdbId == null && (mt == "movie" || mt == "tv")) {
+                    tmdbId = item.optInt("id")
+                    mediaType = mt
+                }
+            }
+            val id = tmdbId ?: return
+            val videosJson = com.lagradost.cloudstream3.app.get(
+                "https://api.themoviedb.org/3/$mediaType/$id/videos?api_key=$apiKey"
+            ).text
+            val videos = org.json.JSONObject(videosJson).optJSONArray("results") ?: return
+            val fallbackKeys = mutableListOf<String>()
+            for (i in 0 until videos.length()) {
+                val v = videos.optJSONObject(i) ?: continue
+                if (!v.optString("site").equals("YouTube", ignoreCase = true)) continue
+                val key = v.optString("key")
+                if (key.isBlank()) continue
+                val vType = v.optString("type")
+                if (vType.equals("Trailer", ignoreCase = true)) {
+                    loadResponse.addTrailer("https://www.youtube.com/watch?v=$key")
+                } else if (vType.equals("Teaser", ignoreCase = true)) {
+                    fallbackKeys.add(key)
+                }
+            }
+            if (loadResponse.trailers.isEmpty()) {
+                fallbackKeys.firstOrNull()?.let { key ->
+                    loadResponse.addTrailer("https://www.youtube.com/watch?v=$key")
+                }
+            }
+        } catch (t: Throwable) {
+            logError(t)
+        }
     }
 
     private suspend fun getTrailers(

@@ -64,13 +64,14 @@ sealed class VisualDownloadCached {
         val poster: String?,
         override val currentBytes: Long,
         override val totalBytes: Long,
+        val sourceName: String? = null,
         override val data: DownloadObjects.DownloadHeaderCached = DownloadObjects.DownloadHeaderCached(
-            apiName = "",
+            apiName = sourceName ?: "",
             url = "",
             type = type,
             name = folderName,
             poster = poster,
-            id = -(type.ordinal + 1),
+            id = -(kotlin.math.abs((type.ordinal + 1) * 100003 + (sourceName?.hashCode() ?: 0)) + 1),
             cacheTime = 0L,
         ),
         override var isSelected: Boolean = false,
@@ -91,7 +92,8 @@ class DownloadAdapter(
     private val onHeaderClickEvent: (DownloadHeaderClickEvent) -> Unit,
     private val onItemClickEvent: (DownloadClickEvent) -> Unit,
     private val onItemSelectionChanged: (Int, Boolean) -> Unit,
-    private val onFolderClickEvent: ((TvType) -> Unit)? = null,
+    private val onFolderClickEvent: ((VisualDownloadCached.Folder) -> Unit)? = null,
+    private val onFolderLongClickEvent: ((VisualDownloadCached.Folder) -> Unit)? = null,
 ) : NoStateAdapter<VisualDownloadCached>(DiffCallback()) {
 
     private var isMultiDeleteState: Boolean = false
@@ -408,9 +410,12 @@ class DownloadAdapter(
             watchProgressContainer.isVisible = false
             downloadHeaderEpisodeProgress.isVisible = false
             deleteCheckbox.isVisible = false
-            episodeHolder.setOnLongClickListener(null)
             episodeHolder.setOnClickListener {
-                onFolderClickEvent?.invoke(card.type)
+                onFolderClickEvent?.invoke(card)
+            }
+            episodeHolder.setOnLongClickListener {
+                onFolderLongClickEvent?.invoke(card)
+                true
             }
         }
     }

@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.download.queue
 
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isGone
 import androidx.fragment.app.Fragment
@@ -111,14 +112,56 @@ class DownloadQueueAdapter(val fragment: Fragment) : BaseAdapter<DownloadAdapter
 
             // Only set the child-text if child and parent are not the same
             // This prevents setting movie titles twice
-            if (queueWrapper.id != queueWrapper.parentId) {
-                val mainName = queueWrapper.downloadItem?.resultName ?: queueWrapper.resumePackage?.item?.ep?.mainName
-                downloadChildEpisodeTextExtra.text = mainName
+            val baseExtraText = if (queueWrapper.id != queueWrapper.parentId) {
+                queueWrapper.downloadItem?.resultName ?: queueWrapper.resumePackage?.item?.ep?.mainName
             } else {
-                downloadChildEpisodeTextExtra.text = null
+                null
             }
 
-            downloadChildEpisodeTextExtra.isGone = downloadChildEpisodeTextExtra.text.isNullOrBlank()
+            fun updateExtraIndicator() {
+                val curStatus = VideoDownloadManager.downloadStatus[queueWrapper.id]
+                val conns = VideoDownloadManager.downloadConnections[queueWrapper.id] ?: 0
+                val speed = VideoDownloadManager.downloadSpeed[queueWrapper.id] ?: 0L
+                val streamInfo = if (curStatus == VideoDownloadManager.DownloadType.IsDownloading && (conns > 1 || speed > 0L)) {
+                    val parts = mutableListOf<String>()
+                    if (conns > 1) parts.add("$conns streams")
+                    if (speed > 0L) parts.add("%.1f MB/s".format(speed.toFloat() / 1_000_000f))
+                    parts.joinToString(" • ")
+                } else {
+                    null
+                }
+                val combined = listOfNotNull(
+                    baseExtraText?.takeIf { it.isNotBlank() },
+                    streamInfo
+                ).joinToString(" • ")
+                downloadChildEpisodeTextExtra.text = combined.ifBlank { null }
+                downloadChildEpisodeTextExtra.isGone = combined.isBlank()
+            }
+
+            (downloadChildEpisodeTextExtra.tag as? View.OnAttachStateChangeListener)?.let { oldListener ->
+                downloadChildEpisodeTextExtra.removeOnAttachStateChangeListener(oldListener)
+            }
+
+            val progressCallback: (Triple<Int, Long, Long>) -> Unit = { (id, _, _) ->
+                if (id == queueWrapper.id) {
+                    downloadChildEpisodeTextExtra.post { updateExtraIndicator() }
+                }
+            }
+            val attachListener = object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    VideoDownloadManager.downloadProgressEvent += progressCallback
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    VideoDownloadManager.downloadProgressEvent -= progressCallback
+                }
+            }
+            downloadChildEpisodeTextExtra.tag = attachListener
+            downloadChildEpisodeTextExtra.addOnAttachStateChangeListener(attachListener)
+            if (downloadChildEpisodeTextExtra.isAttachedToWindow) {
+                VideoDownloadManager.downloadProgressEvent += progressCallback
+            }
+            updateExtraIndicator()
 
             val status = VideoDownloadManager.downloadStatus[queueWrapper.id]
 

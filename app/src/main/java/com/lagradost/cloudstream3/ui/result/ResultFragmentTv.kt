@@ -910,7 +910,18 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         ).random()
 
                         backgroundPoster.loadImage(d.posterBackgroundImage, headers = d.posterHeaders) {
-                            error { getImageFromDrawable(context ?: return@error null, error) }
+                            val fallbackPoster = d.posterImage
+                            if (fallbackPoster != null && fallbackPoster != d.posterBackgroundImage) {
+                                listener(onError = { _, _ ->
+                                    backgroundPoster.post {
+                                        backgroundPoster.loadImage(fallbackPoster, headers = d.posterHeaders) {
+                                            error { getImageFromDrawable(context ?: return@error null, error) }
+                                        }
+                                    }
+                                })
+                            } else {
+                                error { getImageFromDrawable(context ?: return@error null, error) }
+                            }
                         }
 
                         bindLogo(

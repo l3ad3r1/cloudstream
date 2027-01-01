@@ -236,6 +236,8 @@ object VideoDownloadManager {
 //    private const val KEY_RESUME_QUEUE_PACKAGES = "download_q_resume"
 
     val downloadStatus: MutableMap<Int, DownloadType> = ConcurrentHashMap()
+    val downloadSpeed: MutableMap<Int, Long> = ConcurrentHashMap()
+    val downloadConnections: MutableMap<Int, Int> = ConcurrentHashMap()
     val downloadStatusEvent = Event<Pair<Int, DownloadType>>()
     val downloadDeleteEvent = Event<Int>()
     val downloadEvent = Event<Pair<Int, DownloadActionType>>()
@@ -361,9 +363,11 @@ object VideoDownloadManager {
                     suffix = ""
                 }
 
+                val activeConns = downloadConnections[ep.id] ?: 0
                 val mbPerSecondString =
                     if (state == DownloadType.IsDownloading) {
-                        " ($mbFormat/s)".format(bytesPerSecond.toFloat() / 1000000f)
+                        val speedText = "$mbFormat/s".format(bytesPerSecond.toFloat() / 1000000f)
+                        if (activeConns > 1) " ($activeConns streams • $speedText)" else " ($speedText)"
                     } else ""
 
                 val remainingTime =

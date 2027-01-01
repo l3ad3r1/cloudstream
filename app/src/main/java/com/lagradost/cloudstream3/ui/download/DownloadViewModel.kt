@@ -442,6 +442,16 @@ class DownloadViewModel : ViewModel() {
         showDeleteConfirmationDialog(context, message, deleteData.ids, deleteData.parentIds)
     }
 
+    fun deleteHeaderItems(
+        context: Context,
+        items: List<VisualDownloadCached.Header>,
+    ) = viewModelScope.launchSafe {
+        if (items.isEmpty()) return@launchSafe
+        val deleteData = processSelectedItems(context, items)
+        val message = buildDeleteMessage(context, deleteData)
+        showDeleteConfirmationDialog(context, message, deleteData.ids, deleteData.parentIds)
+    }
+
     fun handleSingleDelete(
         context: Context,
         itemId: Int

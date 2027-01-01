@@ -158,6 +158,7 @@ object PrismBridge {
         val resumeFile = File(tempDir, "resume_state.json")
 
         val connections = maxOf(parallelConnections, 8).coerceAtMost(32)
+        VideoDownloadManager.downloadConnections[parentId] = connections
         val requestJson = buildRequestJson(
             link = link,
             tempDir = tempDir,
@@ -205,6 +206,7 @@ object PrismBridge {
                 )
             )
             downloadStatus[parentId] = type
+            VideoDownloadManager.downloadSpeed[parentId] = speed
             downloadProgressEvent(Triple(parentId, downloaded, safeTotal))
             downloadStatusEvent(parentId to type)
         }
@@ -348,6 +350,8 @@ object PrismBridge {
         } finally {
             downloadEvent -= listener
             downloadStatus -= parentId
+            VideoDownloadManager.downloadConnections.remove(parentId)
+            VideoDownloadManager.downloadSpeed.remove(parentId)
         }
     }
 

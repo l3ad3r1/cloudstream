@@ -66,6 +66,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
     private val downloadViewModel: DownloadViewModel by activityViewModels()
     private val downloadQueueViewModel: DownloadQueueViewModel by activityViewModels()
     private var openFolderType: TvType? = null
+    private var openSourceName: String? = null
     private var lastHeaderCards: List<VisualDownloadCached.Header> = emptyList()
 
     private fun View.setLayoutWidth(weight: Long) {
@@ -225,14 +226,31 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     downloadViewModel.addSelected(itemId)
                 } else downloadViewModel.removeSelected(itemId)
             },
-            { folderType ->
-                openFolderType = folderType
+            { folder ->
+                if (folder.sourceName != null) {
+                    openSourceName = folder.sourceName
+                } else {
+                    openFolderType = folder.type
+                    openSourceName = null
+                }
                 renderFolderOrItems(binding)
+            },
+            { folder ->
+                val ctx = context ?: return@DownloadAdapter
+                val matching = lastHeaderCards.filter { item ->
+                    item.data.type == folder.type &&
+                        (folder.sourceName == null || item.data.apiName.ifBlank { "Other" } == folder.sourceName)
+                }
+                downloadViewModel.deleteHeaderItems(ctx, matching)
             }
         )
 
         binding.downloadFolderBack.setOnClickListener {
-            openFolderType = null
+            if (openSourceName != null) {
+                openSourceName = null
+            } else {
+                openFolderType = null
+            }
             renderFolderOrItems(binding)
         }
 
@@ -398,24 +416,62 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         val adapter = binding.downloadList.adapter as? DownloadAdapter ?: return
         val prefs = PreferenceManager.getDefaultSharedPreferences(binding.root.context)
         val hiddenFolders = prefs.getStringSet("hidden_download_folders", emptySet()).orEmpty()
-        val hiddenSources = prefs.getStringSet("hidden_download_sources", emptySet()).orEmpty()
+        val showStreamBtn = prefs.getBoolean("show_network_stream_button", true)
+        binding.downloadStreamButton.isGone = isLayout(TV) || !showStreamBtn
+
         val visibleCards = lastHeaderCards.filter {
-            it.data.type.name !in hiddenFolders && it.data.apiName !in hiddenSources
+            it.data.type.name !in hiddenFolders
         }
 
         val folderType = openFolderType
+        val sourceName = openSourceName
+        if (folderType != null && sourceName != null) {
+            val itemsInSource = visibleCards.filter {
+                it.data.type == folderType && it.data.apiName.ifBlank { "Other" } == sourceName
+            }
+            if (itemsInSource.isEmpty()) {
+                openSourceName = null
+            } else {
+                binding.downloadFolderHeader.isVisible = true
+                binding.downloadFolderTitle.text = "${folderType.name} / $sourceName"
+                activity?.attachBackPressedCallback("DownloadsFolder") {
+                    openSourceName = null
+                    renderFolderOrItems(binding)
+                }
+                adapter.submitList(itemsInSource)
+                binding.textNoDownloads.isVisible = false
+                return
+            }
+        }
+
         if (folderType != null) {
             val itemsInFolder = visibleCards.filter { it.data.type == folderType }
             if (itemsInFolder.isEmpty()) {
                 openFolderType = null
+                openSourceName = null
             } else {
                 binding.downloadFolderHeader.isVisible = true
                 binding.downloadFolderTitle.text = folderType.name
                 activity?.attachBackPressedCallback("DownloadsFolder") {
                     openFolderType = null
+                    openSourceName = null
                     renderFolderOrItems(binding)
                 }
-                adapter.submitList(itemsInFolder)
+                val sourceFolders = itemsInFolder
+                    .groupBy { it.data.apiName.ifBlank { "Other" } }
+                    .map { (src, items) ->
+                        VisualDownloadCached.Folder(
+                            type = folderType,
+                            folderName = src,
+                            itemCount = items.size,
+                            poster = null,
+                            currentBytes = items.sumOf { it.currentBytes },
+                            totalBytes = items.sumOf { it.totalBytes },
+                            sourceName = src,
+                        )
+                    }
+                    .sortedBy { it.folderName.lowercase() }
+                adapter.submitList(sourceFolders)
                 binding.textNoDownloads.isVisible = false
                 return
             }
@@ -443,46 +499,33 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
     private fun showFilterDialog(context: Context) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         val hiddenFolders = prefs.getStringSet("hidden_download_folders", emptySet()).orEmpty().toMutableSet()
-        val hiddenSources = prefs.getStringSet("hidden_download_sources", emptySet()).orEmpty().toMutableSet()
+        var showStreamBtn = prefs.getBoolean("show_network_stream_button", true)
 
         val folderNames = lastHeaderCards.map { it.data.type.name }.distinct().sorted()
-        val sourceNames = lastHeaderCards.mapNotNull { it.data.apiName.takeIf { s -> s.isNotBlank() } }.distinct().sorted()
-
-        if (folderNames.isEmpty() && sourceNames.isEmpty()) {
-            showToast(R.string.downloads_empty, Toast.LENGTH_SHORT)
-            return
-        }
-
-        val entries = mutableListOf<Pair<Boolean, String>>()
-        folderNames.forEach { entries.add(true to it) }
-        sourceNames.forEach { entries.add(false to it) }
-
-        val labels = entries.map { (isFolder, name) ->
-            if (isFolder) "Folder: $name" else "Source: $name"
-        }.toTypedArray()
-
-        val checked = entries.map { (isFolder, name) ->
-            if (isFolder) name !in hiddenFolders else name !in hiddenSources
-        }.toBooleanArray()
+        val labels = (folderNames.map { "Folder: $it" } + "Show Network stream button").toTypedArray()
+        val checked = (folderNames.map { it !in hiddenFolders } + showStreamBtn).toBooleanArray()
 
         AlertDialog.Builder(context)
             .setTitle(R.string.sort)
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                val (isFolder, name) = entries[which]
-                val targetSet = if (isFolder) hiddenFolders else hiddenSources
-                if (isChecked) targetSet.remove(name) else targetSet.add(name)
+                if (which < folderNames.size) {
+                    val name = folderNames[which]
+                    if (isChecked) hiddenFolders.remove(name) else hiddenFolders.add(name)
+                } else {
+                    showStreamBtn = isChecked
+                }
             }
             .setNeutralButton(R.string.all) { _, _ ->
                 prefs.edit {
                     remove("hidden_download_folders")
-                    remove("hidden_download_sources")
+                    putBoolean("show_network_stream_button", true)
                 }
                 binding?.let { renderFolderOrItems(it) }
             }
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 prefs.edit {
                     putStringSet("hidden_download_folders", hiddenFolders)
-                    putStringSet("hidden_download_sources", hiddenSources)
+                    putBoolean("show_network_stream_button", showStreamBtn)
                 }
                 binding?.let { renderFolderOrItems(it) }
             }

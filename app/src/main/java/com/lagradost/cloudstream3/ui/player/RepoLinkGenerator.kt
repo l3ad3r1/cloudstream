@@ -151,6 +151,43 @@ class RepoLinkGenerator(
             }
         )
 
+        val m3u8Links = synchronized(currentCache) {
+            currentCache.linkCache.filter { it.type == ExtractorLinkType.M3U8 }
+        }
+        for (link in m3u8Links) {
+            try {
+                val headers = link.headers +
+                    if (link.referer.isNotBlank()) mapOf("referer" to link.referer) else emptyMap()
+                val text = com.lagradost.cloudstream3.app.get(
+                    link.url,
+                    headers = headers,
+                    verify = false
+                ).text
+                val info = com.lagradost.cloudstream3.utils.M3u8Helper2.parseMasterInfo(link.url, text)
+                info?.subtitles?.forEach { (label, lang, subUrl) ->
+                    if (subUrl.isBlank() || !currentSubsUrls.add(subUrl)) return@forEach
+                    val suffixCount =
+                        lastCountedSuffix.getOrPut(label) { AtomicInteger(0) }.incrementAndGet()
+                    val subData = SubtitleData(
+                        originalName = label,
+                        nameSuffix = "$suffixCount",
+                        url = subUrl,
+                        origin = SubtitleOrigin.URL,
+                        mimeType = androidx.media3.common.MimeTypes.APPLICATION_M3U8,
+                        headers = headers,
+                        languageCode = lang
+                    )
+                    synchronized(currentCache) {
+                        if (currentCache.subtitleCache.add(subData)) {
+                            subtitleCallback(subData)
+                            currentCache.lastCachedTimestamp = unixTime
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
         synchronized(currentCache) {
             currentCache.saturated = currentCache.linkCache.isNotEmpty()
             currentCache.lastCachedTimestamp = unixTime

@@ -158,7 +158,14 @@ object PrismBridge {
 
         val isMedia = link.type == ExtractorLinkType.M3U8 || link.type == ExtractorLinkType.DASH
         val displayName = VideoDownloadManager.getDisplayName(name, extension)
-        val tempDir = File(context.filesDir, "prism_downloads/$parentId")
+        val baseDir = File(context.filesDir, "prism_downloads")
+        baseDir.listFiles()?.forEach { dir ->
+            val dirId = dir.name.toIntOrNull()
+            if (dir.isDirectory && dirId != parentId && (dirId == null || dirId !in downloadStatus)) {
+                dir.deleteRecursively()
+            }
+        }
+        val tempDir = File(baseDir, parentId.toString())
         tempDir.mkdirs()
         val resumeFile = File(tempDir, "resume_state.json")
 
@@ -340,9 +347,14 @@ object PrismBridge {
 
                 val fileToCopy = if (isMedia) {
                     if (audioFile != null && audioFile.exists() && audioFile.length() > 0L) {
-                        remuxVideoAndAudioToMp4(context, srcFile, audioFile, tempDir)
+                        remuxVideoAndAudioToMp4(context, srcFile, audioFile, tempDir).also { muxed ->
+                            if (muxed != srcFile) srcFile.delete()
+                            File(tempDir, "audio_dl").deleteRecursively()
+                        }
                     } else {
-                        remuxToMp4IfNeeded(context, srcFile, tempDir)
+                        remuxToMp4IfNeeded(context, srcFile, tempDir).also { remuxed ->
+                            if (remuxed != srcFile) srcFile.delete()
+                        }
                     }
                 } else {
                     srcFile
@@ -380,6 +392,7 @@ object PrismBridge {
             DownloadStatus.Stopped
         } catch (t: Throwable) {
             logError(t)
+            tempDir.deleteRecursively()
             if (currentStatus != DownloadType.IsStopped) {
                 emitStatus(DownloadType.IsFailed, 0L, 0L, 0L)
             }

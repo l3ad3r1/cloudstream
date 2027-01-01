@@ -157,7 +157,7 @@ object PrismBridge {
         tempDir.mkdirs()
         val resumeFile = File(tempDir, "resume_state.json")
 
-        val connections = maxOf(parallelConnections, 32).coerceAtMost(32)
+        val connections = maxOf(parallelConnections, 8).coerceAtMost(32)
         val requestJson = buildRequestJson(
             link = link,
             tempDir = tempDir,

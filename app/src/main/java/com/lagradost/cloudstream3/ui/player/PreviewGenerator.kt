@@ -22,14 +22,16 @@ import com.lagradost.cloudstream3.utils.M3u8Helper2
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 import kotlin.math.ceil
 import kotlin.math.log2
 
-const val MAX_LOD = 6
+const val MAX_LOD = 4
 const val MIN_LOD = 3
+private const val REMOTE_PREVIEW_THROTTLE_MS = 250L
 
 data class ImageParams(
     val width: Int,
@@ -65,13 +67,13 @@ interface IPreviewGenerator {
 
     companion object {
         fun new(): IPreviewGenerator {
-            val userDisabled = CloudStreamApp.context?.let { ctx ->
+            val userEnabled = CloudStreamApp.context?.let { ctx ->
                 PreferenceManager.getDefaultSharedPreferences(ctx)?.getBoolean(
-                    ctx.getString(R.string.preview_seekbar_key), true
-                ) == false
+                    ctx.getString(R.string.preview_seekbar_key), false
+                ) == true
             } ?: false
-            /** because TV has low ram + not show we disable this for now */
-            return if (isLayout(TV) || userDisabled) {
+            /** Disabled by default to avoid bursting CDNs with parallel range requests. */
+            return if (isLayout(TV) || !userEnabled) {
                 empty()
             } else {
                 PreviewGenerator()
@@ -394,6 +396,7 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
                                 images[index] = img
                                 loadedImages += 1
                             }
+                            delay(REMOTE_PREVIEW_THROTTLE_MS)
                         } catch (t: Throwable) {
                             logError(t)
                             continue
@@ -486,7 +489,7 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(url, headers)
-                start(this, retriever)
+                start(this, retriever, throttleMs = REMOTE_PREVIEW_THROTTLE_MS)
             } finally {
                 retriever.release()
             }
@@ -517,7 +520,11 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
 
     @Throws
     @WorkerThread
-    private fun start(scope: CoroutineScope, retriever: MediaMetadataRetriever) {
+    private suspend fun start(
+        scope: CoroutineScope,
+        retriever: MediaMetadataRetriever,
+        throttleMs: Long = 0L,
+    ) {
         Log.i(TAG, "Started loading preview")
 
         val durationMs =
@@ -545,6 +552,9 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
                 synchronized(images) {
                     images[idx] = img
                     loadedImages = maxOf(loadedImages, idx)
+                }
+                if (throttleMs > 0L) {
+                    delay(throttleMs)
                 }
             }
 

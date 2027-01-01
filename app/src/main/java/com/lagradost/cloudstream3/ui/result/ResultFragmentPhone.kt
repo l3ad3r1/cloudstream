@@ -1324,6 +1324,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         observeNullable(viewModel.loadedLinks) { load ->
             if (load == null) {
+                loadingDialog?.setOnDismissListener(null)
                 loadingDialog?.dismissSafe(activity)
                 loadingDialog = null
                 return@observeNullable

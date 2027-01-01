@@ -1299,6 +1299,11 @@ class ResultViewModel2 : ViewModel() {
                 isCasting = isCasting,
                 offset = 0
             )
+            enrichHlsLinksAndSubtitles(
+                links = links,
+                subs = subs,
+                expandQualities = sourceTypes == LOADTYPE_INAPP_DOWNLOAD
+            )
         } catch (_: CancellationException) {
             // Do nothing
         } catch (e: Exception) {
@@ -1306,12 +1311,6 @@ class ResultViewModel2 : ViewModel() {
         } finally {
             _loadedLinks.postValue(null)
         }
-
-        enrichHlsLinksAndSubtitles(
-            links = links,
-            subs = subs,
-            expandQualities = sourceTypes == LOADTYPE_INAPP_DOWNLOAD
-        )
 
         return LinkLoadingResult(
             sortUrls(links),

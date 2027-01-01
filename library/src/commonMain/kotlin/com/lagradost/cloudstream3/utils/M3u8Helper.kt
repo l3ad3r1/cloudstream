@@ -255,6 +255,41 @@ object M3u8Helper2 {
         }
     }
 
+    data class HlsMasterInfo(
+        val variants: List<Pair<Int, String>>,
+        val defaultAudioUrl: String?,
+        val subtitles: List<Triple<String, String?, String>>,
+    )
+
+    fun parseMasterInfo(masterUrl: String, playlistText: String): HlsMasterInfo? {
+        val parsed = HlsPlaylistParser.parse(masterUrl, playlistText) ?: return null
+        val variants = parsed.variants
+            .filter { !it.isTrickPlay() }
+            .map { v -> v.format.height to v.url.toString() }
+        if (variants.isEmpty()) return null
+
+        val defaultAudioUrl = if (parsed.audios.isNotEmpty()) {
+            val preferred = parsed.audios.firstOrNull {
+                (it.format.selectionFlags and 1) != 0
+            } ?: parsed.audios.firstOrNull {
+                it.format.language?.startsWith("en", ignoreCase = true) == true
+            } ?: parsed.audios.first()
+            preferred.url?.toString()
+        } else null
+
+        val subtitles = parsed.subtitles.mapNotNull { sub ->
+            val url = sub.url?.toString() ?: return@mapNotNull null
+            val label = sub.name ?: sub.format.label ?: sub.format.language ?: "Subtitle"
+            Triple(label, sub.format.language, url)
+        }
+
+        return HlsMasterInfo(
+            variants = variants,
+            defaultAudioUrl = defaultAudioUrl,
+            subtitles = subtitles,
+        )
+    }
+
     @Throws
     suspend fun hslLazy(
         playlistStream: M3u8Helper.M3u8Stream,

@@ -1307,11 +1307,75 @@ class ResultViewModel2 : ViewModel() {
             _loadedLinks.postValue(null)
         }
 
+        enrichHlsLinksAndSubtitles(
+            links = links,
+            subs = subs,
+            expandQualities = sourceTypes == LOADTYPE_INAPP_DOWNLOAD
+        )
+
         return LinkLoadingResult(
             sortUrls(links),
             sortSubs(subs),
             HashMap(currentResponse?.syncData ?: emptyMap())
         )
+    }
+
+    private suspend fun enrichHlsLinksAndSubtitles(
+        links: MutableSet<ExtractorLink>,
+        subs: MutableSet<SubtitleData>,
+        expandQualities: Boolean
+    ) {
+        val m3u8Links = links.filter { it.type == ExtractorLinkType.M3U8 }
+        if (m3u8Links.isEmpty()) return
+
+        for (link in m3u8Links) {
+            try {
+                val headers = link.headers +
+                    if (link.referer.isNotBlank()) mapOf("referer" to link.referer) else emptyMap()
+                val text = com.lagradost.cloudstream3.app.get(
+                    link.url,
+                    headers = headers,
+                    verify = false
+                ).text
+                val info = com.lagradost.cloudstream3.utils.M3u8Helper2.parseMasterInfo(link.url, text)
+                    ?: continue
+
+                info.subtitles.forEach { (label, lang, subUrl) ->
+                    subs += SubtitleData(
+                        originalName = label,
+                        nameSuffix = label,
+                        url = subUrl,
+                        origin = com.lagradost.cloudstream3.ui.player.SubtitleOrigin.URL,
+                        mimeType = androidx.media3.common.MimeTypes.APPLICATION_M3U8,
+                        headers = headers,
+                        languageCode = lang
+                    )
+                }
+
+                if (expandQualities) {
+                    val heights = info.variants
+                        .mapNotNull { (h, _) -> h.takeIf { it > 0 } }
+                        .distinct()
+                        .sortedDescending()
+                    if (heights.size > 1) {
+                        links.remove(link)
+                        heights.forEach { h ->
+                            links += object : ExtractorLink(
+                                source = link.source,
+                                name = "${link.name} (${h}p)",
+                                url = link.url,
+                                referer = link.referer,
+                                quality = h,
+                                type = link.type,
+                                headers = link.headers,
+                                extractorData = link.extractorData,
+                            ) {}
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     fun handleAction(click: EpisodeClickEvent) =

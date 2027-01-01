@@ -3,17 +3,22 @@ package com.lagradost.cloudstream3.utils.downloader
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
+import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.M3u8Helper2
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getBasePath
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.CreateNotificationMetadata
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadedFileInfo
@@ -159,8 +164,25 @@ object PrismBridge {
 
         val connections = maxOf(parallelConnections, 8).coerceAtMost(32)
         VideoDownloadManager.downloadConnections[parentId] = connections
+        val resolvedHls = if (link.type == ExtractorLinkType.M3U8) {
+            resolveHlsStreams(link, userAgent)
+        } else null
+        val effectiveLink = if (resolvedHls != null && resolvedHls.videoUrl != link.url) {
+            object : ExtractorLink(
+                source = link.source,
+                name = link.name,
+                url = resolvedHls.videoUrl,
+                referer = link.referer,
+                quality = link.quality,
+                type = link.type,
+                headers = link.headers,
+                extractorData = link.extractorData,
+            ) {}
+        } else {
+            link
+        }
         val requestJson = buildRequestJson(
-            link = link,
+            link = effectiveLink,
             tempDir = tempDir,
             fileName = displayName,
             connections = connections,
@@ -305,8 +327,23 @@ object PrismBridge {
                     return@withContext DownloadStatus.InvalidInput
                 }
 
+                val audioUrl = resolvedHls?.audioUrl
+                val audioFile = if (isMedia && !audioUrl.isNullOrBlank()) {
+                    downloadAuxiliaryHls(
+                        audioUrl = audioUrl,
+                        link = effectiveLink,
+                        tempDir = tempDir,
+                        connections = connections,
+                        userAgent = userAgent
+                    )
+                } else null
+
                 val fileToCopy = if (isMedia) {
-                    remuxToMp4IfNeeded(context, srcFile, tempDir)
+                    if (audioFile != null && audioFile.exists() && audioFile.length() > 0L) {
+                        remuxVideoAndAudioToMp4(context, srcFile, audioFile, tempDir)
+                    } else {
+                        remuxToMp4IfNeeded(context, srcFile, tempDir)
+                    }
                 } else {
                     srcFile
                 }
@@ -394,5 +431,135 @@ object PrismBridge {
             remuxed.delete()
             srcFile
         }
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private suspend fun remuxVideoAndAudioToMp4(
+        context: Context,
+        videoFile: File,
+        audioFile: File,
+        tempDir: File
+    ): File {
+        val remuxed = File(tempDir, "muxed_${videoFile.nameWithoutExtension}.mp4")
+        val done = CompletableDeferred<Boolean>()
+        return try {
+            withContext(Dispatchers.Main) {
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            done.complete(true)
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException
+                        ) {
+                            Log.w(TAG, "Media3 A/V mux failed, falling back to video-only remux", exportException)
+                            done.complete(false)
+                        }
+                    })
+                    .build()
+                val videoSeq = EditedMediaItemSequence.Builder(
+                    listOf(EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(videoFile))).build())
+                ).build()
+                val audioSeq = EditedMediaItemSequence.Builder(
+                    listOf(EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audioFile))).build())
+                ).build()
+                val composition = Composition.Builder(listOf(videoSeq, audioSeq)).build()
+                transformer.start(composition, remuxed.absolutePath)
+            }
+            if (done.await() && remuxed.exists() && remuxed.length() > 0L) {
+                remuxed
+            } else {
+                remuxed.delete()
+                remuxToMp4IfNeeded(context, videoFile, tempDir)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Media3 A/V mux unavailable, falling back to video-only remux", t)
+            remuxed.delete()
+            remuxToMp4IfNeeded(context, videoFile, tempDir)
+        }
+    }
+
+    private data class HlsResolvedStreams(
+        val videoUrl: String,
+        val audioUrl: String?,
+    )
+
+    private suspend fun resolveHlsStreams(
+        link: ExtractorLink,
+        userAgent: String
+    ): HlsResolvedStreams? = try {
+        val headers = link.headers.appendAndDontOverride(
+            mapOf("user-agent" to userAgent) +
+                if (link.referer.isNotBlank()) mapOf("referer" to link.referer) else emptyMap()
+        )
+        val playlistText = app.get(link.url, headers = headers, verify = false).text
+        val info = M3u8Helper2.parseMasterInfo(link.url, playlistText) ?: return null
+        val targetQuality = link.quality
+        val selectedVariant = if (targetQuality > 0) {
+            info.variants.firstOrNull { it.first == targetQuality }
+                ?: info.variants.maxByOrNull { it.first }
+        } else {
+            info.variants.maxByOrNull { it.first }
+        } ?: return null
+
+        HlsResolvedStreams(
+            videoUrl = selectedVariant.second,
+            audioUrl = info.defaultAudioUrl
+        )
+    } catch (t: Throwable) {
+        Log.w(TAG, "Failed to resolve master HLS playlist, using original URL", t)
+        null
+    }
+
+    private suspend fun downloadAuxiliaryHls(
+        audioUrl: String,
+        link: ExtractorLink,
+        tempDir: File,
+        connections: Int,
+        userAgent: String
+    ): File? = try {
+        val audioDir = File(tempDir, "audio_dl").apply { mkdirs() }
+        val audioResume = File(audioDir, "audio_resume.json")
+        val audioJobId = nextJobId.getAndIncrement()
+        val audioLink = object : ExtractorLink(
+            source = link.source,
+            name = "${link.name}_audio",
+            url = audioUrl,
+            referer = link.referer,
+            quality = link.quality,
+            type = ExtractorLinkType.M3U8,
+            headers = link.headers,
+            extractorData = link.extractorData,
+        ) {}
+        val audioReq = buildRequestJson(
+            link = audioLink,
+            tempDir = audioDir,
+            fileName = "audio_stream.ts",
+            connections = connections,
+            isMedia = true,
+            userAgent = userAgent
+        )
+        val done = CompletableDeferred<String?>()
+        val cb = object : PrismProgressCallback {
+            override fun onProgress(downloaded: Long, total: Long, speed: Long, state: Int) {}
+            override fun onComplete(success: Boolean, path: String?, error: String?) {
+                done.complete(if (success) path else null)
+            }
+        }
+        val started = nativeStartDownload(
+            jobId = audioJobId,
+            requestJson = audioReq,
+            resumePath = audioResume.absolutePath,
+            isMedia = true,
+            tryResume = false,
+            callback = cb
+        )
+        if (!started) null else done.await()?.let { File(it) }
+    } catch (t: Throwable) {
+        Log.w(TAG, "Auxiliary audio HLS download failed", t)
+        null
     }
 }

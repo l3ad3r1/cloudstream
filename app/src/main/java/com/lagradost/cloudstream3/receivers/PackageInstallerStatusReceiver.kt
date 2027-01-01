@@ -4,6 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import com.lagradost.cloudstream3.utils.getSafeParcelableExtra
 
 /** https://medium.com/@solrudev/painless-building-of-an-android-package-installer-app-d5a09b5df432 */
@@ -22,6 +25,15 @@ class PackageInstallerStatusReceiver : BroadcastReceiver() {
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 println("PackageInstallerStatusReceiver: status=$status, message=$message")
+                val friendlyMessage = when {
+                    message?.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") == true ->
+                        "Update signature mismatch. Please uninstall and reinstall from GitHub Releases."
+                    !message.isNullOrBlank() -> "Install failed: $message"
+                    else -> "Install failed (status $status)"
+                }
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(context.applicationContext, friendlyMessage, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

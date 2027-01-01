@@ -11,6 +11,19 @@
 - **Instrumentation Test (`PrismMultiDownloadTest.kt`):**
   - Verifies `libprism_jni.so` loading and 4 concurrent multi-connection range downloads against a local HTTP server.
 
+## Additional Ported Upstream Fixes & Features
+- **In-App Updater:** Pointed `InAppUpdater.kt` to `l3ad3r1/cloudstream`.
+- **#3147:** Cancel and clear inactive downloads when clearing the download queue (`DownloadQueueManager.removeAllFromQueue`).
+- **#3233:** Fix ExoPlayer buffering and `SimpleCache` 0-byte LRU eviction contention.
+- **#3380:** Select a stream's own subtitle track without reloading the player.
+- **#3385:** Mark the right episodes with "Mark as watched up to this episode".
+- **#3395:** Return focus to the opened card after Back on the TV home page.
+- **#3401:** DNS over HTTPS: stop retrying dead providers and add IP-based options.
+- **#3409 / #3410 / #3411:** Fix settings key mismatches (GitHub Proxy switch, player title limit, and preference writes).
+- **#3428:** Fix audio language carrying over when switching profiles.
+- **#3470:** Infer HLS MIME type for external audio tracks.
+- **#3479:** Add `Vixstream` (`Vixeo` mirror) extractor.
+
 ## Legacy Multi-Download Bug Fixes
 1. **Non-thread-safe `downloadStatus` map (`DownloadManager.kt`):**
    - Replaced `HashMap<Int, DownloadType>` with `ConcurrentHashMap<Int, DownloadType>` to prevent `ConcurrentModificationException` and map corruption when multiple concurrent downloads and UI observers read/write status simultaneously.

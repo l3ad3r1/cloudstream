@@ -40,3 +40,19 @@
    - Coalesced `startQueueService()` with `AtomicBoolean` (`isStartingService`) and caught `startForegroundService` exceptions when batch-scheduling downloads.
 5. **Observer mutation during event dispatch (`Event.kt`):**
    - Snapshotted `observers.toList()` inside `synchronized(observers)` in `Event.invoke` and `EmptyEvent.invoke` so unsubscribing during dispatch (e.g. `DownloadMetaData.close()`) never throws `ConcurrentModificationException`.
+
+## v4.9.5 Release Notes (OTA, Player & Downloads UI)
+- **Demuxed HLS Audio & Quality/Subtitle Support:**
+  - `M3u8Helper2.parseMasterInfo` parses master `.m3u8` playlists (`#EXT-X-STREAM-INF`, `#EXT-X-MEDIA:TYPE=AUDIO`, `#EXT-X-MEDIA:TYPE=SUBTITLES`).
+  - `PrismBridge` downloads both the selected video variant and the default/English audio rendition and muxes them together with `Media3 Transformer` (`remuxVideoAndAudioToMp4`), pruning stale `prism_downloads` temp folders and retrying `setupStream` with a unique filename on MediaStore `IOException`.
+  - `ResultViewModel2` and `EpisodeAdapter` expand master `.m3u8` qualities (`1080p`, `720p`, `480p`, etc.) into a quality picker on Movie and Episode downloads, and `RepoLinkGenerator` populates HLS subtitle tracks for both live playback and subtitle downloads.
+- **Multi-Stream Speed & Connection Indicator:**
+  - `VideoDownloadManager`, `PrismBridge`, and `DownloadQueueAdapter` display active stream count and live transfer speed in a single indicator (e.g. `8 streams • 4.2 MB/s`) in the Download Queue and notification.
+- **Nested Downloads Folders & Sort/Filter:**
+  - `DownloadFragment` / `DownloadAdapter` / `DownloadViewModel` organize downloads into 3-level nested folders (`TvType` → `Source` → items) with clean text folder cards, long-press folder deletion, and a Sort/Filter dialog to hide/show folders or toggle the Network stream button.
+- **Navigation, Library, Result & OTA Fixes:**
+  - `MainActivity.onNavDestinationSelected`: pops back to `navigation_home` cleanly from Downloads and other tabs.
+  - `LocalList` / `LibraryViewModel`: adds a **Continue Watching** tab from local watch history (`HomeViewModel.getResumeWatching()`).
+  - `PreviewGenerator`: disables background seekbar frame-bursting by default and throttles remote preview fetches (`250ms`, `MAX_LOD = 4`) to prevent CDN rate-limit triggers.
+  - `ResultFragmentPhone` / `ResultFragmentTv` / `ResultViewModel2`: fixes inverted trailer player visibility, adds `posterImage` fallback when `posterBackgroundImage` returns HTTP 404, and adds TMDB trailer fallback lookup when providers omit `addTrailer(...)`.
+  - `GithubViewModel`: parses semver from release asset names (`cloudstream-4.9.5` vs `4.9.5`) so the OTA updater does not prompt when already on the latest version.

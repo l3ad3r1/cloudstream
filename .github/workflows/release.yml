@@ -50,6 +50,7 @@ jobs:
       with:
         tag_name: v${{ steps.pkg.outputs.version }}
         name: CloudStream Prism v${{ steps.pkg.outputs.version }}
+        body: "CloudStream Prism v${{ steps.pkg.outputs.version }}"
         prerelease: false
         make_latest: true
         files: ${{ steps.pkg.outputs.apk }}

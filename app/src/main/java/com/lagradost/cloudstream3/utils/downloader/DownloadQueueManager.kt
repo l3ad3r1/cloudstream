@@ -247,8 +247,8 @@ object DownloadQueueManager {
     }
 
     /** Add a new object to the queue. Will not queue completed downloads or current downloads. */
-    fun addToQueue(downloadQueueWrapper: DownloadQueueWrapper) = safe {
-        val context = CloudStreamApp.context ?: return@safe
+    fun addToQueue(downloadQueueWrapper: DownloadQueueWrapper) = ioSafe {
+        val context = CloudStreamApp.context ?: return@ioSafe
         val fileInfo = getDownloadFileInfo(context, downloadQueueWrapper.id)
         val isComplete = fileInfo != null &&
                 // Assure no division by 0
@@ -256,7 +256,7 @@ object DownloadQueueManager {
                 // If more than 98% downloaded then do not add to queue
                 (fileInfo.fileLength.toFloat() / fileInfo.totalBytes.toFloat()) > 0.98f
         // Do not queue completed files!
-        if (isComplete) return@safe
+        if (isComplete) return@ioSafe
 
         if (add(downloadQueueWrapper)) {
             setQueueStatus(downloadQueueWrapper.id, VideoDownloadManager.DownloadType.IsPending)

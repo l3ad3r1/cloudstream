@@ -216,6 +216,7 @@ android {
 
 dependencies {
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
+    implementation("androidx.media3:media3-transformer:${libs.versions.media3.get()}")
 
     // Testing
     testImplementation(libs.junit)

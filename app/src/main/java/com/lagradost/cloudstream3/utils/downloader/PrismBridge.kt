@@ -1,7 +1,14 @@
 package com.lagradost.cloudstream3.utils.downloader
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.mvvm.logError
@@ -164,6 +171,7 @@ object PrismBridge {
         val linkHash = link.url.hashCode()
         var resumeNext = tryResume
         var currentStatus = DownloadType.IsPending
+        var lastPersistedInfoMs = 0L
 
         fun emitStatus(
             type: DownloadType,
@@ -173,6 +181,21 @@ object PrismBridge {
         ) {
             currentStatus = type
             val safeTotal = if (total > 0L) total else downloaded
+            val now = System.currentTimeMillis()
+            if (safeTotal > 0L && (type == DownloadType.IsPaused || now - lastPersistedInfoMs >= 5000L)) {
+                lastPersistedInfoMs = now
+                setKey(
+                    KEY_DOWNLOAD_INFO,
+                    parentId.toString(),
+                    DownloadedFileInfo(
+                        totalBytes = safeTotal,
+                        relativePath = folder,
+                        displayName = displayName,
+                        basePath = basePath,
+                        linkHash = linkHash
+                    )
+                )
+            }
             createNotificationCallback(
                 CreateNotificationMetadata(
                     type = type,
@@ -280,7 +303,13 @@ object PrismBridge {
                     return@withContext DownloadStatus.InvalidInput
                 }
 
-                val finalSize = srcFile.length()
+                val fileToCopy = if (isMedia) {
+                    remuxToMp4IfNeeded(context, srcFile, tempDir)
+                } else {
+                    srcFile
+                }
+
+                val finalSize = fileToCopy.length()
                 val streamData = VideoDownloadManager.setupStream(
                     baseFile = baseFile,
                     name = name,
@@ -289,7 +318,7 @@ object PrismBridge {
                     tryResume = false
                 )
                 streamData.open().use { out ->
-                    srcFile.inputStream().use { input ->
+                    fileToCopy.inputStream().use { input ->
                         input.copyTo(out, bufferSize = 64 * 1024)
                     }
                 }
@@ -319,6 +348,47 @@ object PrismBridge {
         } finally {
             downloadEvent -= listener
             downloadStatus -= parentId
+        }
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private suspend fun remuxToMp4IfNeeded(
+        context: Context,
+        srcFile: File,
+        tempDir: File
+    ): File {
+        val remuxed = File(tempDir, "remuxed_${srcFile.nameWithoutExtension}.mp4")
+        val done = CompletableDeferred<Boolean>()
+        return try {
+            withContext(Dispatchers.Main) {
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            done.complete(true)
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException
+                        ) {
+                            Log.w(TAG, "Media3 remux failed, falling back to raw stream", exportException)
+                            done.complete(false)
+                        }
+                    })
+                    .build()
+                transformer.start(MediaItem.fromUri(Uri.fromFile(srcFile)), remuxed.absolutePath)
+            }
+            if (done.await() && remuxed.exists() && remuxed.length() > 0L) {
+                remuxed
+            } else {
+                remuxed.delete()
+                srcFile
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Media3 remux unavailable, falling back to raw stream", t)
+            remuxed.delete()
+            srcFile
         }
     }
 }
